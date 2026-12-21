@@ -13,3 +13,14 @@ Chronological handoff log between mobile and PC (`DESKTOP-VB8TD2D` / `D:\Games`)
     - `.github/workflows/pages.yml` for GitHub Pages preview deploys.
     - `.github/workflows/android-apk.yml` for cloud Capacitor debug APK builds.
 - **Next**: Open PR for Phase 1 vertical slice (`index.html`, `js/config.js`, `js/input/touchController.js`, `js/render/visualEffects.js`, `js/render/renderer.js`) and playtest on real phone glass via GitHub Pages.
+
+## 2026-12-21 — Session 01 (Slice 1): Phase 1 Mobile Core Shell
+- **Branch**: `feat/phase-1-core-shell`
+- **Files**: `index.html`, `js/config.js`, `js/input/touchController.js`, `js/render/visualEffects.js`, `js/render/renderer.js`.
+- **Invariants verified**:
+  - Zero-allocation pre-allocated pools in `visualEffects.js`.
+  - `DPR <= 2` cap enforced in `renderer.js`.
+  - Acyclic imports (`config.js` is leaf; `input/` and `render/` import only `config.js`).
+  - 1-thumb relative drag + `0.31H` overheat zone + safe-area CSS insets.
+  - Web Audio unlock on first `pointerdown` and `visibilitychange` RAF/audio suspend & resume.
+- **Next**: Merge PR to trigger GitHub Pages preview + Android APK Actions build, then playtest on phone glass.

@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Mech Slasher Mobile — Phase 1</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #070b14;
+      color: #e2e8f0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .hud-top {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: calc(var(--safe-top) + 12px) calc(var(--safe-right) + 14px) 10px calc(var(--safe-left) + 14px);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .heat-card {
+      flex: 1;
+      max-width: 240px;
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 10px;
+      padding: 8px 10px;
+      backdrop-filter: blur(6px);
+    }
+
+    .heat-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #cbd5e1;
+      margin-bottom: 5px;
+    }
+
+    .heat-track {
+      height: 8px;
+      background: rgba(15, 23, 42, 0.9);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .heat-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38bdf8 0%, #fb923c 70%, #ef4444 100%);
+      transition: width 60ms linear;
+    }
+
+    .telemetry {
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 11px;
+      line-height: 1.35;
+      text-align: right;
+      color: #94a3b8;
+      backdrop-filter: blur(6px);
+    }
+
+    .telemetry strong {
+      color: #e2e8f0;
+      font-weight: 700;
+    }
+
+    .hud-bottom {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: calc(var(--safe-bottom) + 12px);
+      padding: 0 calc(var(--safe-right) + 14px) 0 calc(var(--safe-left) + 14px);
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hint-pill {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 11px;
+      color: #cbd5e1;
+      letter-spacing: 0.02em;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="Mech Slasher Playfield"></canvas>
+
+  <header class="hud-top">
+    <div class="heat-card">
+      <div class="heat-label">
+        <span id="heat-status">REACTOR HEAT</span>
+        <span id="heat-value">0%</span>
+      </div>
+      <div class="heat-track">
+        <div id="heat-fill" class="heat-fill"></div>
+      </div>
+    </div>
+
+    <div class="telemetry">
+      <div>DPR <strong id="dpr-value">—</strong> · FPS <strong id="fps-value">—</strong></div>
+      <div>AUDIO <strong id="audio-value">LOCKED</strong></div>
+    </div>
+  </header>
+
+  <footer class="hud-bottom">
+    <div class="hint-pill">Drag with 1 thumb · Release to dash-slash · Hold lower 0.31H to test overheat</div>
+  </footer>
+
+  <script type="module">
+    import { CONFIG } from './js/config.js';
+    import { createTouchController } from './js/input/touchController.js';
+    import { createVisualEffects } from './js/render/visualEffects.js';
+    import { createRenderer } from './js/render/renderer.js';
+
+    const canvas = document.getElementById('game-canvas');
+    const heatFillEl = document.getElementById('heat-fill');
+    const heatValueEl = document.getElementById('heat-value');
+    const heatStatusEl = document.getElementById('heat-status');
+    const dprValueEl = document.getElementById('dpr-value');
+    const fpsValueEl = document.getElementById('fps-value');
+    const audioValueEl = document.getElementById('audio-value');
+
+    const renderer = createRenderer(canvas);
+    const vfx = createVisualEffects();
+
+    // Minimal Web Audio unlock + procedural tone for testing real-glass audio & backgrounding.
+    let audioCtx = null;
+
+    function updateAudioBadge() {
+      if (!audioCtx) {
+        audioValueEl.textContent = 'LOCKED';
+        return;
+      }
+      audioValueEl.textContent = audioCtx.state.toUpperCase();
+    }
+
+    function unlockAudio() {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) {
+        audioValueEl.textContent = 'N/A';
+        return;
+      }
+      if (!audioCtx) {
+        audioCtx = new AudioCtor();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().then(updateAudioBadge).catch(() => {});
+      } else {
+        updateAudioBadge();
+      }
+    }
+
+    function playTone(startFreq, endFreq, durationSec, gainPeak) {
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + durationSec);
+      gain.gain.setValueAtTime(gainPeak, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + durationSec);
+    }
+
+    const mech = {
+      x: 195,
+      y: 340,
+      vx: 0,
+      vy: 0,
+      angle: -Math.PI / 2,
+      heat: 0,
+      overheated: false,
+      overheatTimer: 0,
+    };
+
+    const touch = createTouchController(canvas, {
+      onFirstGesture: unlockAudio,
+      onSlashRelease(dirX, dirY, magnitude, inOverheatZone) {
+        const impulse = CONFIG.MECH_DASH_IMPULSE * (0.65 + 0.35 * magnitude);
+        mech.vx += dirX * impulse;
+        mech.vy += dirY * impulse;
+        mech.angle = Math.atan2(dirY, dirX);
+
+        const hot = inOverheatZone || mech.overheated;
+        vfx.spawnSlash(mech.x, mech.y, dirX, dirY, hot);
+        addHeat(CONFIG.HEAT_SLASH_COST * (hot ? 1.25 : 1));
+        playTone(hot ? 240 : 420, hot ? 72 : 120, hot ? 0.16 : 0.1, 0.08);
+      },
+    });
+
+    function addHeat(amount) {
+      mech.heat = Math.min(CONFIG.HEAT_MAX, mech.heat + amount);
+      if (mech.heat >= CONFIG.HEAT_MAX && !mech.overheated) {
+        mech.overheated = true;
+        mech.overheatTimer = CONFIG.HEAT_OVERHEAT_COOLDOWN;
+        vfx.spawnRing(mech.x, mech.y, 16, 310, 0.42, true);
+        playTone(180, 52, 0.32, 0.11);
+      }
+    }
+
+    function handleResize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      renderer.resize(w, h);
+      touch.setViewport(w, h);
+      dprValueEl.textContent = renderer.getDpr().toFixed(renderer.getDpr() % 1 === 0 ? 0 : 1);
+
+      mech.x = Math.min(Math.max(mech.x, CONFIG.MECH_RADIUS + 8), w - CONFIG.MECH_RADIUS - 8);
+      mech.y = Math.min(Math.max(mech.y, CONFIG.MECH_RADIUS + 8), h - CONFIG.MECH_RADIUS - 8);
+    }
+
+    let rafId = 0;
+    let lastTime = 0;
+    let fpsTimer = 0;
+    let fpsFrames = 0;
+    let lastHeatUi = -1;
+    let lastOverheatUi = false;
+
+    function updateSimulation(dt) {
+      if (touch.state.active && touch.state.magnitude > 0) {
+        const accel = CONFIG.MECH_SPEED * touch.state.magnitude;
+        mech.vx += touch.state.dirX * accel * dt * 6;
+        mech.vy += touch.state.dirY * accel * dt * 6;
+        mech.angle = Math.atan2(touch.state.dirY, touch.state.dirX);
+      }
+
+      const drag = Math.exp(-CONFIG.MECH_FRICTION * dt);
+      mech.vx *= drag;
+      mech.vy *= drag;
+      mech.x += mech.vx * dt;
+      mech.y += mech.vy * dt;
+
+      const pad = CONFIG.MECH_RADIUS + 8;
+      const w = renderer.getWidth();
+      const h = renderer.getHeight();
+      if (mech.x < pad) { mech.x = pad; mech.vx *= -0.35; }
+      else if (mech.x > w - pad) { mech.x = w - pad; mech.vx *= -0.35; }
+      if (mech.y < pad) { mech.y = pad; mech.vy *= -0.35; }
+      else if (mech.y > h - pad) { mech.y = h - pad; mech.vy *= -0.35; }
+
+      if (mech.overheated) {
+        mech.overheatTimer -= dt;
+        mech.heat = Math.max(0, mech.heat - (CONFIG.HEAT_MAX / CONFIG.HEAT_OVERHEAT_COOLDOWN) * dt);
+        if (mech.overheatTimer <= 0) {
+          mech.overheated = false;
+          mech.heat = 0;
+        }
+      } else if (touch.state.active && touch.state.inOverheatZone) {
+        addHeat(CONFIG.HEAT_ZONE_GAIN_PER_SEC * dt);
+      } else if (mech.heat > 0) {
+        mech.heat = Math.max(0, mech.heat - CONFIG.HEAT_COOL_PER_SEC * dt);
+      }
+
+      vfx.update(dt);
+
+      const roundedHeat = Math.round(mech.heat);
+      if (roundedHeat !== lastHeatUi || mech.overheated !== lastOverheatUi) {
+        lastHeatUi = roundedHeat;
+        lastOverheatUi = mech.overheated;
+        heatFillEl.style.width = roundedHeat + '%';
+        heatValueEl.textContent = roundedHeat + '%';
+        heatStatusEl.textContent = mech.overheated ? 'OVERHEATED' : 'REACTOR HEAT';
+      }
+    }
+
+    function frame(now) {
+      if (lastTime === 0) lastTime = now;
+      const rawDt = (now - lastTime) * 0.001;
+      lastTime = now;
+      const dt = rawDt > CONFIG.MAX_DT ? CONFIG.MAX_DT : (rawDt < 0 ? 0 : rawDt);
+
+      updateSimulation(dt);
+      renderer.render(mech, touch.state, vfx);
+
+      fpsFrames++;
+      fpsTimer += dt;
+      if (fpsTimer >= 0.5) {
+        fpsValueEl.textContent = String(Math.round(fpsFrames / fpsTimer));
+        fpsFrames = 0;
+        fpsTimer = 0;
+      }
+
+      rafId = requestAnimationFrame(frame);
+    }
+
+    function startLoop() {
+      if (rafId) return;
+      lastTime = 0;
+      rafId = requestAnimationFrame(frame);
+    }
+
+    function stopLoop() {
+      if (!rafId) return;
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      lastTime = 0;
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        stopLoop();
+        touch.reset();
+        if (audioCtx && audioCtx.state === 'running') {
+          audioCtx.suspend().then(updateAudioBadge).catch(() => {});
+        }
+      } else {
+        updateAudioBadge();
+        startLoop();
+      }
+    }
+
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', () => {
+      stopLoop();
+      touch.reset();
+    });
+
+    handleResize();
+    mech.x = renderer.getWidth() * 0.5;
+    mech.y = renderer.getHeight() * 0.42;
+    startLoop();
+  </script>
+</body>
+</html>
