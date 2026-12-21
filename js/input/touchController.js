@@ -1,31 +1,23 @@
-// 1-thumb relative drag controller with 0.31H overheat zone detection.
+// Direct finger-follow touch controller (no D-pad, no dash mechanic).
 // Invariant: imports only js/config.js and avoids per-frame allocations.
 
 import { CONFIG } from '../config.js';
 
 export function createTouchController(canvas, callbacks) {
   const onFirstGesture = callbacks && callbacks.onFirstGesture;
-  const onSlashRelease = callbacks && callbacks.onSlashRelease;
 
   let viewportW = window.innerWidth || 390;
   let viewportH = window.innerHeight || 844;
-  let overheatY = viewportH * (1 - CONFIG.OVERHEAT_ZONE_RATIO);
+  let overheatTopY = viewportH * CONFIG.OVERHEAT_ZONE_RATIO;
 
-  // Reusable state snapshot read by renderer & main loop.
+  // Reusable state snapshot read by simulation & renderer.
   const state = {
     active: false,
     pointerId: -1,
-    originX: 0,
-    originY: 0,
-    currentX: 0,
-    currentY: 0,
-    dirX: 0,
-    dirY: 0,
-    magnitude: 0,
-    inOverheatZone: false,
-    hasMovedPastDeadzone: false,
-    lastReleaseDirX: 0,
-    lastReleaseDirY: -1,
+    hasTarget: false,
+    targetX: viewportW * 0.5,
+    targetY: viewportH * 0.72,
+    inSpawnOverheatZone: false,
   };
 
   let gestureUnlocked = false;
@@ -33,29 +25,47 @@ export function createTouchController(canvas, callbacks) {
   function setViewport(width, height) {
     viewportW = Math.max(1, width);
     viewportH = Math.max(1, height);
-    overheatY = viewportH * (1 - CONFIG.OVERHEAT_ZONE_RATIO);
+    overheatTopY = viewportH * CONFIG.OVERHEAT_ZONE_RATIO;
+    if (!state.hasTarget) {
+      state.targetX = viewportW * 0.5;
+      state.targetY = viewportH * CONFIG.HIGHWAY_GEOMETRY.pathBottomYRatio - 24;
+    } else {
+      if (state.targetX > viewportW) state.targetX = viewportW;
+      if (state.targetY > viewportH) state.targetY = viewportH;
+    }
+    state.inSpawnOverheatZone = state.targetY <= overheatTopY;
   }
 
   function reset() {
     state.active = false;
     state.pointerId = -1;
-    state.dirX = 0;
-    state.dirY = 0;
-    state.magnitude = 0;
-    state.inOverheatZone = false;
-    state.hasMovedPastDeadzone = false;
+    state.inSpawnOverheatZone = false;
+  }
+
+  function resetTarget(x, y) {
+    state.hasTarget = true;
+    state.targetX = x;
+    state.targetY = y;
+    state.inSpawnOverheatZone = y <= overheatTopY;
+  }
+
+  function updateTarget(x, y) {
+    state.hasTarget = true;
+    state.targetX = x < 0 ? 0 : (x > viewportW ? viewportW : x);
+    state.targetY = y < 0 ? 0 : (y > viewportH ? viewportH : y);
+    state.inSpawnOverheatZone = state.targetY <= overheatTopY;
   }
 
   function handlePointerDown(e) {
-    // Track only the primary thumb to keep 1-thumb controls deterministic.
-    if (state.active) return;
-
     if (!gestureUnlocked) {
       gestureUnlocked = true;
       if (onFirstGesture) onFirstGesture();
     } else if (onFirstGesture) {
       onFirstGesture();
     }
+
+    // Track only the primary finger so steering stays rock-solid.
+    if (state.active) return;
 
     if (canvas.setPointerCapture) {
       try {
@@ -65,75 +75,18 @@ export function createTouchController(canvas, callbacks) {
       }
     }
 
-    const x = e.clientX;
-    const y = e.clientY;
-
     state.active = true;
     state.pointerId = e.pointerId;
-    state.originX = x;
-    state.originY = y;
-    state.currentX = x;
-    state.currentY = y;
-    state.dirX = 0;
-    state.dirY = 0;
-    state.magnitude = 0;
-    state.hasMovedPastDeadzone = false;
-    state.inOverheatZone = y >= overheatY;
+    updateTarget(e.clientX, e.clientY);
   }
 
   function handlePointerMove(e) {
     if (!state.active || e.pointerId !== state.pointerId) return;
-
-    const x = e.clientX;
-    const y = e.clientY;
-    state.currentX = x;
-    state.currentY = y;
-    state.inOverheatZone = y >= overheatY;
-
-    let dx = x - state.originX;
-    let dy = y - state.originY;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist > CONFIG.DRAG_MAX_RADIUS && CONFIG.DRAG_ANCHOR_FOLLOW) {
-      const pull = dist - CONFIG.DRAG_MAX_RADIUS;
-      const nx = dx / dist;
-      const ny = dy / dist;
-      state.originX += nx * pull;
-      state.originY += ny * pull;
-      dx = x - state.originX;
-      dy = y - state.originY;
-    }
-
-    const clampedDist = Math.hypot(dx, dy);
-    if (clampedDist <= CONFIG.DRAG_DEADZONE) {
-      state.dirX = 0;
-      state.dirY = 0;
-      state.magnitude = 0;
-      return;
-    }
-
-    state.hasMovedPastDeadzone = true;
-    const inv = 1 / clampedDist;
-    state.dirX = dx * inv;
-    state.dirY = dy * inv;
-    const norm = (clampedDist - CONFIG.DRAG_DEADZONE) /
-      Math.max(1, CONFIG.DRAG_MAX_RADIUS - CONFIG.DRAG_DEADZONE);
-    state.magnitude = norm > 1 ? 1 : norm;
+    updateTarget(e.clientX, e.clientY);
   }
 
   function handlePointerEnd(e) {
     if (!state.active || e.pointerId !== state.pointerId) return;
-
-    if (state.hasMovedPastDeadzone && state.magnitude > 0.12) {
-      state.lastReleaseDirX = state.dirX;
-      state.lastReleaseDirY = state.dirY;
-      if (onSlashRelease) {
-        onSlashRelease(state.dirX, state.dirY, state.magnitude, state.inOverheatZone);
-      }
-    } else if (onSlashRelease) {
-      // Quick tap slashes along last facing vector for crisp mobile feel.
-      onSlashRelease(state.lastReleaseDirX, state.lastReleaseDirY, 0.7, state.inOverheatZone);
-    }
 
     if (canvas.releasePointerCapture) {
       try {
@@ -143,7 +96,8 @@ export function createTouchController(canvas, callbacks) {
       }
     }
 
-    reset();
+    state.active = false;
+    state.pointerId = -1;
   }
 
   function attach() {
@@ -169,7 +123,8 @@ export function createTouchController(canvas, callbacks) {
     state,
     setViewport,
     reset,
+    resetTarget,
     detach,
-    getOverheatY: () => overheatY,
+    getOverheatTopY: () => overheatTopY,
   };
 }
