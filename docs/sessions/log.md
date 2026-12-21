@@ -1,0 +1,15 @@
+# Session Log — Mech Slasher Mobile
+
+Chronological handoff log between mobile and PC (`DESKTOP-VB8TD2D` / `D:\Games`).
+
+---
+
+## 2026-12-21 — Session 01: Phone-First Repo Seed & CI Setup
+- **Environment**: Google Antigravity remote agent (mobile-ready flow).
+- **Actions**:
+  - Created public repository `Mendokk007/mech-slasher-mobile`.
+  - Seeded Folder Method docs: `AGENTS.md`, `index-map.md`, `docs/roadmap.md`, `docs/sessions/log.md`, and `docs/GDD-TDD-MOBILE.md`.
+  - Added GitHub Actions workflows:
+    - `.github/workflows/pages.yml` for GitHub Pages preview deploys.
+    - `.github/workflows/android-apk.yml` for cloud Capacitor debug APK builds.
+- **Next**: Open PR for Phase 1 vertical slice (`index.html`, `js/config.js`, `js/input/touchController.js`, `js/render/visualEffects.js`, `js/render/renderer.js`) and playtest on real phone glass via GitHub Pages.

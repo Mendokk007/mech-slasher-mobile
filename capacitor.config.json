@@ -1,0 +1,9 @@
+{
+  "appId": "com.mendokk.mechslasher",
+  "appName": "Mech Slasher",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#070b14"
+  }
+}

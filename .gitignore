@@ -1,0 +1,17 @@
+# Dependencies & Capacitor build staging
+node_modules/
+www/
+android/
+ios/
+dist/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

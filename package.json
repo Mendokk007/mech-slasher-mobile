@@ -1,0 +1,9 @@
+{
+  "name": "mech-slasher-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mobile-first mech slasher web game with Capacitor Android APK CI",
+  "scripts": {
+    "stage:www": "node -e \"const fs=require('fs');fs.rmSync('www',{recursive:true,force:true});fs.mkdirSync('www',{recursive:true});if(fs.existsSync('index.html'))fs.copyFileSync('index.html','www/index.html');if(fs.existsSync('js'))fs.cpSync('js','www/js',{recursive:true});\""
+  }
+}
